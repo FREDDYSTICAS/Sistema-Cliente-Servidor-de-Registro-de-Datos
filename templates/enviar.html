@@ -180,9 +180,41 @@
             </form>
             
             <div id="mensaje" class="mensaje"></div>
+            
+            <hr style="margin: 30px 0; border: none; border-top: 1px solid #eee;">
+            
+            <div class="info-box">
+                <p><strong>Impresora Virtual:</strong> Envía un documento para imprimir de forma remota. Se generará un PDF en el servidor que podrás descargar.</p>
+            </div>
+            
+            <button class="btn-enviar" id="btn-abrir-modal">
+                🖨️ Imprimir Documento (Impresora Virtual)
+            </button>
         </div>
     </div>
     
+    <!-- Modal de Impresión -->
+    <div id="modal-impresion" class="modal-overlay" style="display:none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>🖨️ Impresora Virtual</h2>
+                <button id="modal-cerrar" class="modal-close">×</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="titulo-imp">Título del Documento:</label>
+                    <input type="text" id="titulo-imp" placeholder="Ej. Informe semanal" />
+                </div>
+                <div class="form-group">
+                    <label for="contenido-imp">Contenido a Imprimir:</label>
+                    <textarea id="contenido-imp" placeholder="Escribe el contenido del documento..." style="min-height: 180px;"></textarea>
+                </div>
+                <button class="btn-enviar" id="btn-imprimir">Imprimir</button>
+                <div id="mensaje-imp" class="mensaje" style="margin-top: 16px;"></div>
+            </div>
+        </div>
+    </div>
+
     <script>
         const form = document.getElementById('form-enviar');
         const btnEnviar = document.getElementById('btn-enviar');
@@ -258,6 +290,175 @@
             }
         }
     </script>
+
+    <!-- Lógica de la modal de Impresora Virtual -->
+    <script>
+        const btnAbrirModal = document.getElementById('btn-abrir-modal');
+        const modal = document.getElementById('modal-impresion');
+        const modalCerrar = document.getElementById('modal-cerrar');
+        const btnImprimir = document.getElementById('btn-imprimir');
+        const tituloImp = document.getElementById('titulo-imp');
+        const contenidoImp = document.getElementById('contenido-imp');
+        const mensajeImp = document.getElementById('mensaje-imp');
+
+        btnAbrirModal.addEventListener('click', () => {
+            modal.style.display = 'flex';
+            tituloImp.focus();
+        });
+
+        modalCerrar.addEventListener('click', () => {
+            modal.style.display = 'none';
+            mensajeImp.className = 'mensaje';
+            mensajeImp.textContent = '';
+        });
+
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) {
+                modalCerrar.click();
+            }
+        });
+
+        async function imprimirDocumento(titulo, contenido) {
+            try {
+                const resp = await fetch(`http://${currentHost}:${currentPort}/api/imprimir`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ titulo, contenido })
+                });
+                const data = await resp.json();
+                if (resp.ok) {
+                    mensajeImp.textContent = `Documento generado exitosamente.`;
+                    mensajeImp.className = 'mensaje exito';
+                    mensajeImp.style.display = 'block';
+                    // Cerrar modal de captura y abrir vista previa tipo "impresión"
+                    try {
+                        modal.style.display = 'none';
+                        if (data.descargar_url) {
+                            const fullUrl = `http://${currentHost}:${currentPort}${data.descargar_url}`;
+                            const visor = document.getElementById('visor-pdf');
+                            const modalPreview = document.getElementById('modal-preview');
+                            if (visor && modalPreview) {
+                                visor.src = fullUrl;
+                                modalPreview.style.display = 'flex';
+                            }
+                        }
+                    } catch (e) {}
+                    tituloImp.value = '';
+                    contenidoImp.value = '';
+                } else {
+                    mensajeImp.textContent = `Error: ${data.error || 'No se pudo imprimir'}`;
+                    mensajeImp.className = 'mensaje error';
+                    mensajeImp.style.display = 'block';
+                }
+            } catch (err) {
+                mensajeImp.textContent = `Error de conexión: ${err.message}`;
+                mensajeImp.className = 'mensaje error';
+                mensajeImp.style.display = 'block';
+            }
+        }
+
+        btnImprimir.addEventListener('click', async () => {
+            const titulo = tituloImp.value.trim();
+            const contenido = contenidoImp.value.trim();
+            mensajeImp.style.display = 'none';
+            if (!titulo || !contenido) {
+                mensajeImp.textContent = 'Por favor completa título y contenido.';
+                mensajeImp.className = 'mensaje error';
+                mensajeImp.style.display = 'block';
+                return;
+            }
+            btnImprimir.disabled = true;
+            btnImprimir.textContent = 'Imprimiendo...';
+            await imprimirDocumento(titulo, contenido);
+            btnImprimir.disabled = false;
+            btnImprimir.textContent = 'Imprimir';
+        });
+    </script>
+
+    <!-- Modal de Vista Previa de Impresión -->
+    <div class="modal-overlay" id="modal-preview" style="display: none;">
+        <div class="modal-content" style="max-width: 900px; width: 95%;">
+            <div class="modal-header">
+                <h2 style="margin: 0;">Vista Previa de Impresión</h2>
+                <button class="modal-close" id="preview-cerrar" title="Cerrar">×</button>
+            </div>
+            <div class="modal-body" style="height: 80vh; padding: 0;">
+                <iframe id="visor-pdf" style="width: 100%; height: 100%; border: 0; background: #fff;" src=""></iframe>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Cerrar la vista previa al hacer click en el botón o fuera del contenido
+        const modalPreview = document.getElementById('modal-preview');
+        const previewCerrar = document.getElementById('preview-cerrar');
+        if (previewCerrar) {
+            previewCerrar.addEventListener('click', () => {
+                modalPreview.style.display = 'none';
+            });
+        }
+        if (modalPreview) {
+            modalPreview.addEventListener('click', (e) => {
+                if (e.target === modalPreview) {
+                    modalPreview.style.display = 'none';
+                }
+            });
+        }
+    </script>
+
+    <style>
+        /* Modal styles */
+        .modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.4);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+            z-index: 1000;
+        }
+        .modal-content {
+            width: 100%;
+            max-width: 720px;
+            background: #fff;
+            border-radius: 12px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.25);
+            overflow: hidden;
+        }
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 16px 24px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: #fff;
+        }
+        .modal-body {
+            padding: 24px;
+        }
+        .modal-close {
+            background: transparent;
+            border: none;
+            color: #fff;
+            font-size: 24px;
+            cursor: pointer;
+        }
+        .modal-body input[type="text"] {
+            width: 100%;
+            padding: 12px 15px;
+            border: 2px solid #ddd;
+            border-radius: 8px;
+            font-size: 1em;
+            font-family: inherit;
+            transition: border-color 0.3s;
+            margin-bottom: 12px;
+        }
+        .modal-body input[type="text"]:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+    </style>
 </body>
 </html>
 

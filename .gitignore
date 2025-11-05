@@ -66,3 +66,6 @@ desktop.ini
 # Archivos PDF generados (opcional - puedes comentar esta línea si quieres incluirlos)
 # *.pdf
 
+# Cache de impresiones (PDFs generados por la impresora virtual)
+impresiones/
+

@@ -147,6 +147,48 @@
         .refresh-btn:active {
             transform: translateY(0);
         }
+
+        /* Modal flotante (igual al cliente) */
+        .modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.45);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+            z-index: 1000;
+            backdrop-filter: blur(2px);
+        }
+        .modal-content {
+            width: 100%;
+            max-width: 900px;
+            background: #fff;
+            border-radius: 12px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.25);
+            overflow: hidden;
+        }
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 16px 24px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: #fff;
+        }
+        .modal-body {
+            padding: 0;
+            height: 80vh;
+            background: #fafafa;
+        }
+        .modal-close {
+            background: transparent;
+            border: none;
+            color: #fff;
+            font-size: 24px;
+            cursor: pointer;
+            line-height: 1;
+        }
     </style>
 </head>
 <body>
@@ -168,6 +210,25 @@
                 </div>
             </div>
             
+            <div class="registros-section">
+                <h2>🖨️ Bandeja de Impresiones</h2>
+                <button class="refresh-btn" id="btn-refresh-imp">🔄 Actualizar</button>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Título</th>
+                            <th>IP Cliente</th>
+                            <th>Fecha y Hora</th>
+                            <th>Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody id="impresiones-body">
+                        <tr><td colspan="5" class="no-data">Cargando impresiones...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
             <div class="registros-section">
                 <h2>Registros Recibidos</h2>
                 <button class="refresh-btn" onclick="location.reload()">🔄 Actualizar</button>
@@ -202,11 +263,133 @@
         </div>
     </div>
     
+    <!-- Modal de Vista Previa de Impresión (Admin) -->
+    <div class="modal-overlay" id="admin-modal-preview" style="display:none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 style="margin:0;">Impresión Entrante</h2>
+                <button class="modal-close" id="admin-preview-cerrar" title="Cerrar">×</button>
+            </div>
+            <div class="modal-body">
+                <iframe id="admin-visor" style="width: 100%; height: 100%; border: 0; background: #fff;" src=""></iframe>
+            </div>
+        </div>
+    </div>
+
     <script>
-        // Auto-refresh cada 5 segundos
-        setInterval(function() {
-            location.reload();
-        }, 5000);
+        const host = window.location.hostname;
+        const port = window.location.port || '5000';
+        // Polling de impresiones para abrir automáticamente la vista previa al llegar una nueva
+        const adminModalPreview = document.getElementById('admin-modal-preview');
+        const adminPreviewCerrar = document.getElementById('admin-preview-cerrar');
+        function abrirAdminModal() {
+            adminModalPreview.style.display = 'flex';
+            document.body.style.overflow = 'hidden';
+        }
+        function cerrarAdminModal() {
+            adminModalPreview.style.display = 'none';
+            document.body.style.overflow = '';
+        }
+        if (adminPreviewCerrar) {
+            adminPreviewCerrar.addEventListener('click', cerrarAdminModal);
+        }
+        if (adminModalPreview) {
+            adminModalPreview.addEventListener('click', (e) => {
+                if (e.target === adminModalPreview) {
+                    cerrarAdminModal();
+                }
+            });
+        }
+        // Cerrar con ESC
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') cerrarAdminModal();
+        });
+
+        let ultimoImpId = 0;
+        async function cargarImpresiones() {
+            try {
+                const resp = await fetch(`http://${host}:${port}/api/impresiones`);
+                const impresiones = await resp.json();
+                renderImpresiones(impresiones);
+            } catch (e) {
+                const tbody = document.getElementById('impresiones-body');
+                tbody.innerHTML = `<tr><td colspan="5" class="no-data">Error cargando impresiones</td></tr>`;
+            }
+        }
+
+        function renderImpresiones(impresiones) {
+            const tbody = document.getElementById('impresiones-body');
+            tbody.innerHTML = '';
+            if (!Array.isArray(impresiones) || impresiones.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="5" class="no-data">No hay impresiones aún</td></tr>`;
+                return;
+            }
+            // Guardar el último ID para el polling de auto-apertura
+            ultimoImpId = impresiones[0].id;
+            impresiones.forEach(imp => {
+                const tr = document.createElement('tr');
+                const fechaLocal = imp.fecha_registro;
+                tr.innerHTML = `
+                    <td>${imp.id}</td>
+                    <td><strong>${imp.titulo || '(sin título)'}</strong></td>
+                    <td>${imp.ip_cliente || '-'}</td>
+                    <td>${fechaLocal}</td>
+                    <td>
+                        <button class="refresh-btn" style="padding:6px 12px;" data-ver="${imp.ruta_pdf}">Ver</button>
+                        <a class="refresh-btn" style="padding:6px 12px; text-decoration:none;" href="http://${host}:${port}/impresiones/${imp.ruta_pdf}?descargar=1">Descargar</a>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+            // Acciones de "Ver" para abrir el modal admin con el PDF inline
+            document.querySelectorAll('[data-ver]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const visor = document.getElementById('admin-visor');
+                    const pdf = btn.getAttribute('data-ver');
+                    const url = `http://${host}:${port}/impresiones/${pdf}`;
+                    visor.src = url;
+                    abrirAdminModal();
+                });
+            });
+        }
+
+        document.getElementById('btn-refresh-imp').addEventListener('click', cargarImpresiones);
+        cargarImpresiones();
+
+        async function cargarUltimaImpresion() {
+            try {
+                const resp = await fetch(`http://${host}:${port}/api/impresiones`);
+                const impresiones = await resp.json();
+                if (Array.isArray(impresiones) && impresiones.length) {
+                    // Guardar el último ID al cargar para evitar abrir modales de impresiones antiguas
+                    ultimoImpId = impresiones[0].id;
+                }
+            } catch (e) {
+                console.warn('No se pudo cargar impresiones iniciales', e);
+            }
+        }
+        cargarUltimaImpresion();
+
+        setInterval(async () => {
+            try {
+                const resp = await fetch(`http://${host}:${port}/api/impresiones`);
+                const impresiones = await resp.json();
+                if (Array.isArray(impresiones) && impresiones.length) {
+                    const ultima = impresiones[0];
+                    if (ultima.id > ultimoImpId) {
+                        ultimoImpId = ultima.id;
+                        const visor = document.getElementById('admin-visor');
+                        const url = `http://${host}:${port}/impresiones/${ultima.ruta_pdf}`;
+                        visor.src = url;
+                        abrirAdminModal();
+                        // Refrescar bandeja para incluir la nueva impresión
+                        cargarImpresiones();
+                    }
+                }
+            } catch (e) {
+                console.warn('Error consultando impresiones', e);
+            }
+        }, 2000);
     </script>
 </body>
 </html>
